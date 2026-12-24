@@ -1,3 +1,6 @@
+import re
+from urllib.parse import urlparse
+
 import requests
 from bs4 import BeautifulSoup
 from langchain_community.tools import DuckDuckGoSearchRun
@@ -16,8 +19,10 @@ def web_scraper(url: str) -> str:
     Scrapes the text content from a given URL.
     Useful for reading full articles or blog posts found during search.
     """
+    if urlparse(url).scheme not in ("http", "https"):
+        return f"Error scraping {url}: only http and https links are supported"
     try:
-        response = requests.get(url, timeout=10)
+        response = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (marketing-agent)"})
         response.raise_for_status()
         soup = BeautifulSoup(response.content, 'html.parser')
 
@@ -45,15 +50,18 @@ def seo_analyzer(content: str, keywords: str) -> str:
     Returns a brief report on keyword density and basic readability.
     keywords should be a comma-separated string.
     """
-    keyword_list = [k.strip().lower() for k in keywords.split(",")]
+    keyword_list = [k.strip().lower() for k in keywords.split(",") if k.strip()]
     content_lower = content.lower()
     word_count = len(content.split())
+    if not keyword_list:
+        return "SEO Analysis Report: no keywords given. Pass a comma-separated list of keywords."
 
     report = [f"SEO Analysis Report (Word Count: {word_count})"]
     report.append("-" * 30)
 
     for k in keyword_list:
-        count = content_lower.count(k)
+        # whole words only, so 'ai' does not match 'said'
+        count = len(re.findall(rf"(?<!\w){re.escape(k)}(?!\w)", content_lower))
         density = (count / word_count) * 100 if word_count > 0 else 0
         report.append(f"Keyword '{k}': Found {count} times ({density:.2f}%)")
 

@@ -41,9 +41,11 @@ Because the application requires user input (it prompts for requests), you **mus
 **Run with `.env` file:**
 
 ```bash
-docker run -it --env-file .env -v $(pwd)/data:/app/data marketing-agent
+docker run -it --env-file .env -v $(pwd)/data:/app/data \
+  -e CHECKPOINT_DB=/app/data/checkpoints.sqlite -e OUTPUT_DIR=/app/data/outputs \
+  marketing-agent
 ```
-*Note: We mount a volume to `/app/data` if you want to persist the SQLite checkpoint file outside the container. You might need to adjust `src/graph.py` config to save to `/app/data/checkpoints.sqlite` if you want persistence across container restarts.*
+*Note: the volume keeps saved threads and final drafts after the container stops.*
 
 **Run with inline variables:**
 
@@ -72,9 +74,8 @@ To deploy this as a service accessible via the web, the `main.py` would need to 
 
 By default, the `SqliteSaver` saves the conversation state to a local file (`checkpoints.sqlite`). Inside a Docker container, this file is ephemeral (lost when the container stops).
 
-To persist state:
-1. Mount a volume when running Docker: `-v $(pwd):/app`.
-2. Or configure the application to write to a specific volume path.
+To persist state, mount a folder and point the app at it with environment variables:
+`-v $(pwd)/data:/app/data -e CHECKPOINT_DB=/app/data/checkpoints.sqlite -e OUTPUT_DIR=/app/data/outputs`.
 
 ## 🛠️ Troubleshooting
 
@@ -82,6 +83,6 @@ To persist state:
 - **Cause:** You likely forgot the `-it` flags. Docker is running without an interactive terminal, so `input()` fails immediately.
 - **Fix:** Add `-it` to your docker run command.
 
-**Error: `pydantic_core._pydantic_core.ValidationError: 1 validation error for Settings`**
+**Error: `OPENAI_API_KEY is not set`**
 - **Cause:** The `OPENAI_API_KEY` is missing.
 - **Fix:** Ensure you are passing the environment variable correctly via `.env` or `-e`.

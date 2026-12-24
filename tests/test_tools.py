@@ -12,6 +12,10 @@ class TestTools(unittest.TestCase):
         self.assertIn("Keyword 'marketing'", result)
         self.assertIn("Found 2 times", result)
 
+    def test_seo_analyzer_counts_whole_words(self):
+        result = seo_analyzer.invoke({"content": "AI said hello to AI.", "keywords": "ai"})
+        self.assertIn("Found 2 times", result)
+
     def test_image_prompt_generator(self):
         topic = "Artificial Intelligence"
         result = image_prompt_generator.invoke({"topic": topic})

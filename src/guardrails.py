@@ -1,5 +1,6 @@
 import re
-from typing import List, Dict
+from typing import Dict, List
+
 
 class ContentValidator:
     """
@@ -11,37 +12,43 @@ class ContentValidator:
     REQUIRED_HEADERS = ["Introduction", "Conclusion"]
 
     @staticmethod
-    def validate(content: str) -> Dict[str, str]:
+    def _has_header(content: str, header: str) -> bool:
+        """True if the header appears as a markdown heading (# Intro) or a bold line (**Intro**)."""
+        name = re.escape(header)
+        heading = rf"^\s*#{{1,6}}\s*{name}\b"
+        bold = rf"^\s*\*\*\s*{name}\b[^\n]*\*\*\s*$"
+        return bool(re.search(heading, content, re.IGNORECASE | re.MULTILINE)
+                    or re.search(bold, content, re.IGNORECASE | re.MULTILINE))
+
+    @staticmethod
+    def issues(content: str) -> List[str]:
+        found = []
+        content_lower = content.lower()
+        for word in ContentValidator.FORBIDDEN_WORDS:
+            if re.search(rf"\b{re.escape(word)}\b", content_lower):
+                found.append(f"Contains forbidden word: '{word}'")
+
+        word_count = len(content.split())
+        if word_count < ContentValidator.MIN_WORD_COUNT:
+            found.append(
+                f"Content too short ({word_count} words). Minimum is {ContentValidator.MIN_WORD_COUNT}."
+            )
+
+        for header in ContentValidator.REQUIRED_HEADERS:
+            if not ContentValidator._has_header(content, header):
+                found.append(f"Missing required section header: '{header}'")
+        return found
+
+    @staticmethod
+    def validate(content: str) -> Dict[str, object]:
         """
         Runs checks on the content. Returns a dict with status and feedback.
         """
-        issues = []
-
-        # 1. Check for forbidden words
-        content_lower = content.lower()
-        for word in ContentValidator.FORBIDDEN_WORDS:
-            if word in content_lower:
-                issues.append(f"Contains forbidden word: '{word}'")
-
-        # 2. Check length
-        word_count = len(content.split())
-        if word_count < ContentValidator.MIN_WORD_COUNT:
-            issues.append(f"Content too short ({word_count} words). Minimum is {ContentValidator.MIN_WORD_COUNT}.")
-
-        # 3. Check for headers (Basic heuristic)
-        # Assuming markdown headers #, ##, etc.
-        # We search for the specific keywords loosely as headers
-        for header in ContentValidator.REQUIRED_HEADERS:
-            if not re.search(f"#{1,6}\\s*{header}", content, re.IGNORECASE):
-                issues.append(f"Missing required section header: '{header}'")
-
+        issues = ContentValidator.issues(content or "")
         if issues:
             return {
                 "valid": False,
-                "feedback": "Validation FAILED. Issues found:\n- " + "\n- ".join(issues) + "\n\nPlease revise the content."
+                "feedback": "Validation FAILED. Issues found:\n- " + "\n- ".join(issues)
+                + "\n\nPlease revise the content.",
             }
-        else:
-            return {
-                "valid": True,
-                "feedback": "Validation PASSED. Content meets all guidelines."
-            }
+        return {"valid": True, "feedback": "Validation PASSED. Content meets all guidelines."}

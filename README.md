@@ -13,15 +13,21 @@ A production-grade multi-agent system built with **LangGraph**, **LangChain**, a
   - 🛡️ **Compliance Officer**: Enforces guardrails (formatting, safety, policy).
 - **Rich CLI**: Professional, threaded command-line interface with status spinners and markdown rendering.
 - **Persistence**: SQLite-backed checkpointing allows resuming conversation threads.
-- **Guardrails**: Integrated content validation to ensure quality and safety.
+- **Guardrails**: The Compliance Officer runs fixed rules on the latest draft (required
+  `Introduction`/`Conclusion` headings, minimum length, forbidden words), so the result is
+  the same every time and costs no tokens.
+- **Always finishes**: the supervisor's choices pass through simple rules (`src/routing.py`):
+  an approved draft ends the run, a rejected one goes back for revision, and after
+  `MAX_REVISIONS` failed checks (default 3) the run stops instead of looping.
+- **Saved output**: the final article is written to `outputs/<thread-id>.md`.
 - **Custom Tools**: Web scraper, SEO analyzer, and more.
 
 ## 🛠️ Installation
 
 1. **Clone the repository**:
    ```bash
-   git clone <repository-url>
-   cd <repository-folder>
+   git clone https://github.com/FathirAMM/langgraph-margeting-agent.git
+   cd langgraph-margeting-agent
    ```
 
 2. **Install dependencies**:
@@ -38,6 +44,7 @@ A production-grade multi-agent system built with **LangGraph**, **LangChain**, a
    Edit `.env` and fill in:
    - `OPENAI_API_KEY`: Required for agents.
    - `TAVILY_API_KEY`: Optional (if using Tavily search).
+   - Optional: `MODEL_NAME`, `MAX_REVISIONS`, `RECURSION_LIMIT`, `CHECKPOINT_DB`, `OUTPUT_DIR`.
 
 ## 🏃 Usage
 
@@ -84,11 +91,14 @@ docker run -it --env-file .env marketing-agent
 
 ## 🧪 Testing
 
-Run the test suite:
+Run the test suite (no API key needed):
 
 ```bash
 python -m unittest discover tests
 ```
+
+`tests/test_guardrails_routing.py` needs only the standard library, so it also runs
+before you install the requirements.
 
 ## 📄 License
 

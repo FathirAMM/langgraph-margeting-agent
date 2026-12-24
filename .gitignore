@@ -125,3 +125,7 @@ cython_debug/
 
 # SQL Lite
 *.sqlite
+
+# Runtime files
+checkpoints.sqlite*
+outputs/
