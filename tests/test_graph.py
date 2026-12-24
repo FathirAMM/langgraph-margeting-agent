@@ -1,16 +1,13 @@
 import unittest
-import os
 from src.state import AgentState
-from src.graph import workflow  # Import workflow instead of compiled graph
-from langchain_core.messages import HumanMessage
-from langgraph.checkpoint.sqlite import SqliteSaver
+from src.graph import build_graph
+from langgraph.checkpoint.memory import MemorySaver
 
 class TestGraphStructure(unittest.TestCase):
 
     def setUp(self):
-        # Use in-memory database for testing
-        self.memory = SqliteSaver.from_conn_string(":memory:")
-        self.graph = workflow.compile(checkpointer=self.memory)
+        # In-memory checkpointer; no API key needed to build the graph
+        self.graph = build_graph(checkpointer=MemorySaver())
 
     def test_graph_compilation(self):
         """Test that the graph compiles without errors."""

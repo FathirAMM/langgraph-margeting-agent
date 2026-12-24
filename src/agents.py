@@ -1,9 +1,24 @@
-from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
+from functools import lru_cache
+
 from langchain.agents import AgentExecutor, create_openai_tools_agent
+from langchain_core.messages import HumanMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from src.tools import tools, search_tool, web_scraper, seo_analyzer, image_prompt_generator, compliance_check
+from langchain_openai import ChatOpenAI
+
 from src.config import settings
+from src.guardrails import ContentValidator
+from src.routing import latest_draft
+from src.tools import image_prompt_generator, search_tool, seo_analyzer, web_scraper
+
+
+@lru_cache(maxsize=1)
+def get_llm() -> ChatOpenAI:
+    """Create the chat model on first use, so importing this module needs no key."""
+    key = settings.openai_api_key.get_secret_value()
+    if not key:
+        raise RuntimeError("OPENAI_API_KEY is not set. Copy .env.example to .env and add your key.")
+    return ChatOpenAI(model=settings.model_name, api_key=key)
+
 
 def create_agent(llm, tools, system_prompt):
     """Helper function to create an agent with tools."""
@@ -15,16 +30,13 @@ def create_agent(llm, tools, system_prompt):
         ]
     )
     agent = create_openai_tools_agent(llm, tools, prompt)
-    executor = AgentExecutor(agent=agent, tools=tools)
-    return executor
+    return AgentExecutor(agent=agent, tools=tools)
+
 
 def agent_node(state, agent, name):
-    result = agent.invoke(state)
+    result = agent.invoke({"messages": state["messages"]})
     return {"messages": [HumanMessage(content=result["output"], name=name)]}
 
-# Initialize LLM
-# Pydantic SecretStr needs .get_secret_value() to be passed as string
-llm = ChatOpenAI(model=settings.model_name, api_key=settings.openai_api_key.get_secret_value())
 
 # --- Agent Prompts ---
 
@@ -37,16 +49,18 @@ researcher_prompt = (
 
 content_prompt = (
     "You are a Content Strategist. Your goal is to craft compelling marketing narratives. "
-    "Based on the research provided, draft high-quality content. "
-    "Structure your content effectively (MUST include 'Introduction' and 'Conclusion' sections). "
+    "Based on the research provided, draft high-quality content in Markdown. "
+    "It MUST have '## Introduction' and '## Conclusion' headings and at least 300 words. "
+    "If the Compliance Officer listed issues, fix every one of them and return the full revised piece. "
     "Tailor the tone to the audience (Professional yet engaging)."
 )
 
 seo_prompt = (
     "You are an SEO Optimizer. Your goal is to ensure content ranks high on search engines. "
     "1. Analyze the draft content using 'seo_analyzer' against relevant keywords. "
-    "2. Suggest concrete improvements: changing headings, adding keywords naturally, or adjusting structure. "
-    "3. Rewrite sections if necessary to improve the score without sacrificing readability."
+    "2. Improve headings, keyword use and structure without hurting readability. "
+    "3. Return the FULL improved article (keep the '## Introduction' and '## Conclusion' headings), "
+    "followed by a short list of the changes you made."
 )
 
 visual_prompt = (
@@ -56,34 +70,41 @@ visual_prompt = (
     "3. Describe why each prompt fits the content."
 )
 
-compliance_prompt = (
-    "You are a Compliance Officer. Your goal is to ensure all content meets strict publication guidelines. "
-    "1. Use the 'compliance_check' tool to validate the latest content draft. "
-    "2. If the tool reports issues, clearly list them and suggest fixes. "
-    "3. If the tool passes, confirm that the content is approved for publication."
-)
 
-# --- Create Agents ---
+@lru_cache(maxsize=None)
+def _agent(kind: str):
+    llm = get_llm()
+    if kind == "research":
+        return create_agent(llm, [search_tool, web_scraper], researcher_prompt)
+    if kind == "content":
+        return create_agent(llm, [], content_prompt)
+    if kind == "seo":
+        return create_agent(llm, [seo_analyzer], seo_prompt)
+    if kind == "visual":
+        return create_agent(llm, [image_prompt_generator], visual_prompt)
+    raise ValueError(kind)
 
-research_agent = create_agent(llm, [search_tool, web_scraper], researcher_prompt)
-content_agent = create_agent(llm, [], content_prompt)
-seo_agent = create_agent(llm, [seo_analyzer], seo_prompt)
-visual_agent = create_agent(llm, [image_prompt_generator], visual_prompt)
-compliance_agent = create_agent(llm, [compliance_check], compliance_prompt)
 
 # --- Node Functions ---
 
 def research_node(state):
-    return agent_node(state, research_agent, "Senior_Researcher")
+    return agent_node(state, _agent("research"), "Senior_Researcher")
+
 
 def content_node(state):
-    return agent_node(state, content_agent, "Content_Strategist")
+    return agent_node(state, _agent("content"), "Content_Strategist")
+
 
 def seo_node(state):
-    return agent_node(state, seo_agent, "SEO_Optimizer")
+    return agent_node(state, _agent("seo"), "SEO_Optimizer")
+
 
 def visual_node(state):
-    return agent_node(state, visual_agent, "Visual_Designer")
+    return agent_node(state, _agent("visual"), "Visual_Designer")
+
 
 def compliance_node(state):
-    return agent_node(state, compliance_agent, "Compliance_Officer")
+    """Run the guardrails directly on the latest draft (no LLM, same result every time)."""
+    draft = latest_draft(state["messages"])
+    result = ContentValidator.validate(draft)
+    return {"messages": [HumanMessage(content=result["feedback"], name="Compliance_Officer")]}
